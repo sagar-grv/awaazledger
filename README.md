@@ -12,6 +12,10 @@
 
 ---
 
+## AwaazLedger 2.0 mobile sandbox
+
+The mobile sandbox supports payment disputes, travel booking, and merchant settlement review with scoped permissions, approvals, and an activity timeline. See the [local setup and judge walkthrough](docs/mobile-sandbox.md) for the separate mobile and legacy modes.
+
 ## 💡 Overview & The Problem
 
 Every month, **400 Million+ Indians** execute over **14 Billion UPI transactions**. However, between **1% and 2%** of these transactions enter a high-friction state: the dreaded *"Paisa kat gaya par dukandar ko nahi mila"* (money was debited from customer's bank, but merchant's soundbox remains silent).

@@ -2,6 +2,11 @@
   "buildCommand": "cd frontend && npm install && npm run build",
   "outputDirectory": "frontend/dist",
   "framework": "vite",
+  "git": {
+    "deploymentEnabled": {
+      "codex/awaazledger-2-goal-orchestrator": false
+    }
+  },
   "rewrites": [
     {
       "source": "/(.*)",
