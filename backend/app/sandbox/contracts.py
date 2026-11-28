@@ -106,7 +106,7 @@ EMBEDDED_COMMAND = re.compile(
 )
 INR = r"(?:₹|\brs\.?|\binr|रु\.?|रुपये|रुपय[ेांचा]*)"
 NUMBER = r"([0-9][0-9,]*(?:\.[0-9]{1,2})?)"
-AMOUNT = re.compile(rf"(?:{INR}\s*{NUMBER}|{NUMBER}\s*(?:rupees?\b|{INR}))", re.I)
+AMOUNT = re.compile(rf"(?:{INR}[ \t]*{NUMBER}|{NUMBER}[ \t]*(?:rupees?\b|{INR}))", re.I)
 BUDGET = re.compile(rf"(?:under|below|less than|max(?:imum)?|तक|खाली|पेक्षा कमी|के अंदर)\s*(?:{INR}\s*)?{NUMBER}", re.I)
 REFERENCE = re.compile(r"(?:\butr|\bref(?:erence)?|यूट[ीि]आर)\s*[:#-]?\s*([0-9]{12})\b", re.I)
 ISO_DAY = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
