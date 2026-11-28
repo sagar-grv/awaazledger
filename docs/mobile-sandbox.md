@@ -61,7 +61,7 @@ flowchart TD
 
 ## Android debug package
 
-Use JDK 21, Android SDK Platform 35, Build Tools 35.0.0, and `adb`. Set `ANDROID_HOME` to the SDK path. Build the bundled WebView and native wrapper from the repository root.
+Use JDK 21, Android SDK Platform 35, Build Tools 34.0.0, and `adb`. Set `ANDROID_HOME` to the SDK path. Build the bundled WebView and native wrapper from the repository root.
 
 ```sh
 VITE_SANDBOX_API_URL=https://localhost:8443 npm --prefix frontend run build:mobile
@@ -70,11 +70,14 @@ npm --prefix frontend run android:sync
 adb install -r frontend/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Create a local development certificate for `localhost` using a local CA such as mkcert. Install that CA as a user certificate on your demo emulator or device. The debug build trusts a user CA for the `localhost` domain and requires HTTPS. Start the sandbox with the same provisioning variables as the web demo, plus the certificate and key.
+Create a local development certificate for `localhost` with mkcert. Copy its public CA certificate to your Android emulator or device and install it as a CA certificate from Android’s security settings. The debug build trusts a user CA for the `localhost` domain and requires HTTPS. Start the sandbox from the same terminal as the account provisioning commands.
 
 ```sh
-export AWAAZ_SANDBOX_TLS_CERT=/absolute/path/to/localhost.pem
-export AWAAZ_SANDBOX_TLS_KEY=/absolute/path/to/localhost-key.pem
+tls_dir="$(mktemp -d)"
+mkcert -cert-file "$tls_dir/localhost.pem" -key-file "$tls_dir/localhost-key.pem" localhost
+adb push "$(mkcert -CAROOT)/rootCA.pem" /sdcard/Download/awaaz-local-ca.crt
+export AWAAZ_SANDBOX_TLS_CERT="$tls_dir/localhost.pem"
+export AWAAZ_SANDBOX_TLS_KEY="$tls_dir/localhost-key.pem"
 ./scripts/run_mobile_backend.sh
 ```
 
@@ -108,4 +111,4 @@ npm --prefix frontend exec -- playwright install chromium
 AWAAZ_SANDBOX_PYTHON="$PWD/.venv/bin/python" npm --prefix frontend run test:mobile
 ```
 
-The browser suite starts its own loopback sandbox API, isolated SQLite data, and both frontend modes. Set `AWAAZ_TEST_CHROMIUM` to use an installed Chromium. Install Tesseract before running the browser suite so the screenshot test exercises OCR. The mobile goal parser supports bounded sandbox workflows, and native camera scanning depends on the WebView’s QR capability. The scanner also includes a bundled preview path.
+The browser suite starts its own loopback sandbox API, isolated SQLite data, and both frontend modes. Set `AWAAZ_TEST_CHROMIUM` to use an installed Chromium. Stop any running local demo servers before running the browser suite. Install Tesseract before running it so the screenshot test exercises OCR. The mobile goal parser supports bounded sandbox workflows, and native camera scanning depends on the WebView’s QR capability. The scanner also includes a bundled preview path.

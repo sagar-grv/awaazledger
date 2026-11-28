@@ -14,7 +14,7 @@
 
 ## AwaazLedger 2.0 mobile sandbox
 
-The mobile sandbox supports payment disputes, travel booking, and merchant settlement review with scoped permissions, approvals, and an activity timeline. See the [local setup and judge walkthrough](docs/mobile-sandbox.md) for the separate mobile and legacy modes.
+The mobile sandbox supports payment disputes, travel booking, and merchant settlement review with scoped permissions, approvals, and an activity timeline. Run the mobile and legacy demos in separate local modes. [Local setup and judge walkthrough](docs/mobile-sandbox.md)
 
 ## 💡 Overview & The Problem
 
