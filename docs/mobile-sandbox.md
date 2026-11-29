@@ -4,6 +4,8 @@ The mobile sandbox runs on its own FastAPI application and SQLite file. The exis
 
 ## Run locally
 
+For the Windows 11 laptop and USB-connected Android demo, use the Windows launcher and evidence checklist. [Windows local demo runbook](windows-local-demo.md)
+
 Use Python 3.12, Node 20 or later, and Tesseract 5 with its English data for screenshot OCR. From the repository root, install the locked frontend dependencies and Python requirements.
 
 ```sh

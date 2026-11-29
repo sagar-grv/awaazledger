@@ -4,7 +4,8 @@
   "framework": "vite",
   "git": {
     "deploymentEnabled": {
-      "codex/awaazledger-2-goal-orchestrator": false
+      "codex/awaazledger-2-goal-orchestrator": false,
+      "codex/issue-3-android-windows": false
     }
   },
   "rewrites": [
