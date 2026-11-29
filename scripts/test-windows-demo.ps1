@@ -92,7 +92,17 @@ try {
     if ($StateLine.Count -ne 1) { throw 'Could not locate the smoke-test state directory.' }
     $State = $StateLine[0].Substring('Demo state ready at '.Length)
     $Python = Join-Path $State 'venv\Scripts\python.exe'
-    if (-not (Get-Acl -LiteralPath $State).AreAccessRulesProtected) { throw 'The demo state must have a protected Windows ACL.' }
+    $StateAcl = Get-Acl -LiteralPath $State
+    $SidType = [Security.Principal.SecurityIdentifier]
+    $CurrentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $Rules = @($StateAcl.GetAccessRules($true, $true, $SidType))
+    $AllowedSids = @($CurrentSid, 'S-1-5-18')
+    if (-not $StateAcl.AreAccessRulesProtected -or $StateAcl.GetOwner($SidType).Value -ne $CurrentSid -or
+        $Rules.Count -ne 2 -or @(Compare-Object $AllowedSids $Rules.IdentityReference.Value).Count -ne 0 -or
+        @($Rules | Where-Object { $_.FileSystemRights -ne 'FullControl' -or $_.AccessControlType -ne 'Allow' -or
+                $_.InheritanceFlags -ne 'ContainerInherit, ObjectInherit' -or $_.PropagationFlags -ne 'None' }).Count) {
+        throw 'The demo state must be owned by the current user and restrict access to that user and SYSTEM.'
+    }
     $Codes = Join-Path $State 'codes.json'
     $InitialCodes = (Get-FileHash -LiteralPath $Codes -Algorithm SHA256).Hash
     & $Demo -Action Bootstrap -BrowserOnly @Tls

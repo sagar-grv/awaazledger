@@ -98,6 +98,14 @@ class ToolGate:
         if scope is None or scope.expires <= now:
             raise Denied(f"Permission {tool.scope} is missing, expired, or revoked.")
 
+    def check_decision(self, name: str):
+        tool = TOOLS[name]
+        try:
+            self.check(tool, self.clock())
+        except Denied as error:
+            self.add_event("policy", str(error), tool=name, scope=tool.scope, decision="deny")
+            raise
+
     def invoke(self, name: str, args: Args, execute: Callable[[Args], dict]) -> dict:
         tool = TOOLS[name]
         args = tool.schema.model_validate(args.model_dump())
@@ -128,11 +136,13 @@ class ToolGate:
             if monotonic() - started > 4:
                 raise TimeoutError
         except Exception:
-            self.add_event("tool_result", f"{name} did not complete.", tool=name, status="failed")
+            self.add_event("tool_result", f"{name} did not complete.", tool=name, status="failed",
+                           latency_ms=round((monotonic() - started) * 1000))
             raise
         if approval is not None:
             approval.used = True
-        self.add_event("tool_result", f"{name} returned data.", tool=name, status="ok", result=summarize_result(result))
+        self.add_event("tool_result", f"{name} returned data.", tool=name, status="ok",
+                       latency_ms=round((monotonic() - started) * 1000), result=summarize_result(result))
         return result
 
 
@@ -211,7 +221,7 @@ class SandboxTools:
         allowed = not (policy["fraud_block"] or policy["info_request"])
         return {
             "risk_level": risk["risk_level"], "rule": "sandbox_case_allowed" if allowed else "sandbox_case_held",
-            "safe_to_file": allowed,
+            "safe_to_file": allowed, "fraud_block": bool(policy["fraud_block"]),
         }
 
     def compare_travel(self, args: TravelSearch) -> dict:

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AwaazLedger Sandbox Operations</title>
+  <link rel="stylesheet" href="/admin/assets/dashboard.css">
+  <script src="/admin/assets/dashboard.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell heading">
+      <div><p class="brand">AWAAZLEDGER SANDBOX</p><h1>Operations</h1></div>
+      <button id="sign-out" class="secondary" hidden>Sign out</button>
+    </div>
+  </header>
+  <main class="shell">
+    <section id="sign-in" class="panel login" aria-labelledby="login-title">
+      <h2 id="login-title">Administrator sign-in</h2>
+      <form id="login-form">
+        <label for="access-code">Admin access code</label>
+        <input id="access-code" type="password" autocomplete="current-password" maxlength="256" required>
+        <button type="submit">Open dashboard</button>
+      </form>
+    </section>
+    <p id="notice" role="status"></p>
+    <div id="dashboard" hidden>
+      <div class="toolbar">
+        <p>Local administrator · Simulated records</p>
+        <p id="refresh-status"></p>
+      </div>
+      <nav aria-label="Operations sections">
+        <a href="#overview">Overview</a><a href="#tasks">Tasks and agents</a><a href="#workflows">Workflow records</a>
+        <a href="#queues">Approvals and alerts</a><a href="#events">Audit log</a>
+      </nav>
+      <div class="panels">
+        <section id="overview" aria-labelledby="overview-title" class="section-stack">
+          <h2 id="overview-title" class="section-title">System overview</h2>
+          <div id="metrics" class="metrics" aria-label="Task totals"></div>
+          <div class="split">
+            <section class="panel" aria-labelledby="api-title">
+              <h3 id="api-title">API and storage</h3>
+              <p class="subtle" id="health"></p>
+              <dl class="stats" id="api-metrics"></dl>
+              <p class="subtle">Mobile API traffic since the server started.</p>
+            </section>
+            <section class="panel" aria-labelledby="provider-title">
+              <h3 id="provider-title">AI provider</h3>
+              <p class="provider-state" id="provider"></p>
+              <p class="subtle" id="provider-detail"></p>
+              <a class="detail-link" href="#usage">Provider usage</a>
+            </section>
+          </div>
+        </section>
+        <section class="panel" id="tasks">
+          <div class="section-heading">
+            <h2>Live tasks</h2>
+            <label for="state-filter">State <select id="state-filter">
+              <option value="all">All tasks</option><option value="active">Active</option>
+              <option value="completed">Completed</option><option value="pending">Pending</option>
+              <option value="failed">Failed</option><option value="blocked">Blocked</option>
+              <option value="cancelled">Cancelled</option>
+            </select></label>
+          </div>
+          <p class="subtle">Latest 100 task updates. Select a task to see its audit events.</p>
+          <div class="table"></div>
+        </section>
+        <section class="panel" id="agents"><h2>Agent performance</h2><div class="table"></div></section>
+        <section class="panel" id="usage"><h2>Provider usage</h2><p class="subtle">Latest 200 model events</p><div class="table"></div></section>
+        <section id="workflows" aria-labelledby="workflows-title" class="section-stack">
+          <h2 id="workflows-title" class="section-title">Workflow records</h2>
+          <div class="split">
+            <section class="panel" id="payment-cases"><h3>Payment disputes</h3><div class="table"></div></section>
+            <section class="panel" id="travel-bookings"><h3>Travel bookings</h3><div class="table"></div></section>
+            <section class="panel" id="merchant-cases"><h3>Merchant reconciliation</h3><div class="table"></div></section>
+            <section class="panel" id="loan-applications"><h3>Loan applications</h3><div class="table"></div></section>
+          </div>
+        </section>
+        <section id="queues" aria-labelledby="queues-title" class="section-stack">
+          <h2 id="queues-title" class="section-title">Approvals and alerts</h2>
+          <div class="split">
+            <section class="panel" id="approvals"><h3>Approval queue</h3><div class="table"></div></section>
+            <section class="panel" id="escalations"><h3>Human escalations</h3><div class="table"></div></section>
+            <section class="panel" id="fraud"><h3>Fraud alerts</h3><div class="table"></div></section>
+            <section class="panel" id="denials"><h3>Policy and permission denials</h3><div class="table"></div></section>
+            <section class="panel" id="errors"><h3>Errors and retries</h3><div class="table"></div></section>
+            <section class="panel" id="support-cases"><h3>Support cases</h3><div class="table"></div></section>
+          </div>
+        </section>
+        <section class="panel" id="tools"><h2>Tool execution history</h2><p class="subtle">Latest 200 tool events</p><div class="table"></div></section>
+        <section class="panel" id="events">
+          <div class="section-heading">
+            <h2>Redacted event log</h2>
+            <label for="event-filter">Show <select id="event-filter">
+              <option value="all">All events</option><option value="agent">Agent and tool events</option>
+              <option value="blocked">Fraud and blocked actions</option><option value="failed">Failures and retries</option>
+              <option value="approval">Approvals</option>
+            </select></label>
+          </div>
+          <p id="task-filter" hidden><span></span> <button class="text-button" type="button">Clear task filter</button></p>
+          <div class="table"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

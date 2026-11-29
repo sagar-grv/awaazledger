@@ -1,6 +1,7 @@
 """Run one durable goal step per transaction and verify every reported outcome."""
 
 import logging
+from time import monotonic
 
 from sqlalchemy.exc import OperationalError
 
@@ -8,45 +9,151 @@ from app.sandbox.contracts import (
     CaseInput, PaymentSearch, Quote, ReceiptLookup, RecordLookup, SettlementSearch,
     TravelSearch, action_digest,
 )
+from app.sandbox.groq import PlannerError, execution, visible_fields
 from app.sandbox.store import Approval, SandboxStore, Task, record
-from app.sandbox.tools import CapacityExceeded, Denied, InvalidResult, QuoteChanged, SandboxTools, ToolGate
+from app.sandbox.tools import CapacityExceeded, Denied, InvalidResult, QuoteChanged, SandboxTools, ToolGate, TOOLS
 
-PLANS = {
-    "payment": ["Find your transaction", "Reconcile three ledgers", "Assess risk and policy", "File a sandbox case",
-                "Verify case status", "Queue pending case for review", "Verify the handoff"],
-    "travel": ["Compare available fares", "Book after your approval", "Verify the booking"],
-    "merchant": ["Compare payments and settlements", "File a reconciliation case", "Verify case status"],
-    "support": ["File a sandbox support case", "Verify case status"],
+# These prerequisites apply to local and model-selected actions alike.
+STAGES = {
+    "payment": ("find_payment", "reconcile_payment", "assess_payment", "file_case", "verify_case",
+                "file_handoff", "verify_handoff"),
+    "travel": ("compare_travel", "book_travel", "verify_booking"),
+    "merchant": ("reconcile_merchant", "file_case", "verify_case"),
+    "support": ("file_case", "verify_case"),
 }
+LABELS = {
+    "find_payment": "Find your transaction", "reconcile_payment": "Reconcile three ledgers",
+    "assess_payment": "Assess risk and policy", "file_case": "File a sandbox case",
+    "verify_case": "Verify case status", "file_handoff": "Queue pending case for review",
+    "verify_handoff": "Verify the handoff", "compare_travel": "Compare available fares",
+    "book_travel": "Book after your approval", "verify_booking": "Verify the booking",
+    "reconcile_merchant": "Compare payments and settlements",
+}
+PLANS = {agent: [LABELS[stage] for stage in stages] for agent, stages in STAGES.items()}
+PLANS["loan"] = ["Compare synthetic loan products", "Complete and review the application",
+                 "Submit after your approval", "Verify the sandbox application"]
+SOURCE_TOOLS = {"payment": "payment.search", "travel": "travel.compare", "merchant": "merchant.reconcile"}
+
+
+def plan_for(agent, objective):
+    plan = PLANS.get(agent, [])
+    if objective == "compare":
+        return plan[:1]
+    if objective == "review":
+        return plan[:3] if agent == "payment" else plan[:1]
+    return plan
+
+
+def reset_context(task):
+    task.context = {key: task.context[key] for key in ("execution", "objective", "master_id") if key in task.context}
+
+
 logger = logging.getLogger(__name__)
 TERMINAL = {"verified", "pending", "handoff", "failed", "cancelled"}
 
 
 class GoalOrchestrator:
-    def __init__(self, store: SandboxStore):
+    def __init__(self, store: SandboxStore, planner=None):
         self.store = store
+        self.planner = planner
+
+    @staticmethod
+    def checkpoint(task):
+        return (task.id, task.state, task.step, task.updated, task.session_id, task.attempts, task.calls)
+
+    def model_decision(self, task):
+        stage = STAGES[task.agent][task.step]
+        options = {stage: LABELS[stage]}
+        if stage == "find_payment":
+            options["request_details"] = "Ask for a more specific synthetic transaction reference."
+        if stage == "file_case" and task.agent in {"payment", "merchant"}:
+            options["report_findings"] = "Report the verified ledger observations without filing a case."
+        user = {
+            "specialist": task.agent, "objective": task.context.get("objective"),
+            "fields": visible_fields(task.request), "next_checkpoint": stage,
+            "plan": task.plan,
+        }
+        if stage == "file_case":
+            evidence = task.context.get("case_evidence" if task.agent == "payment" else "settlement", {})
+            user["observations"] = {key: evidence[key] for key in (
+                "debit_confirmed", "merchant_received", "reversal_status", "risk_level", "discrepancy_paise", "count",
+            ) if key in evidence}
+        return self.planner.step(user, options, task.context.get("previous_tool"))
 
     def tick(self) -> bool:
-        with self.store.write() as db:
+        with self.store.read() as db:
             now = self.store.clock()
             task = db.query(Task).filter(
-                Task.state == "queued", Task.run_after <= now,
+                Task.agent.in_(STAGES), Task.state == "queued", Task.run_after <= now,
             ).order_by(Task.run_after, Task.id).first()
             if task is None:
                 return False
+            checkpoint = self.checkpoint(task)
+            mode = execution(task)["mode"]
+            source_tool = SOURCE_TOOLS.get(task.agent, "support.file")
+            stage = STAGES[task.agent][task.step]
+            has_choice = stage == "find_payment" or stage == "file_case" and task.agent in {"payment", "merchant"}
+            can_plan = False
+            if mode == "groq" and has_choice:
+                try:
+                    ToolGate(db, task, self.store.clock).check(TOOLS[source_tool], now)
+                except Denied:
+                    pass
+                else:
+                    can_plan = True
 
+        decision = failure = None
+        if mode == "groq" and can_plan and self.planner is not None:
+            try:
+                decision = self.model_decision(task)
+            except PlannerError as error:
+                failure = error
+
+        with self.store.write() as db:
+            task = db.get(Task, checkpoint[0])
+            if task is None or self.checkpoint(task) != checkpoint:
+                return True
+            started = monotonic()
             gate = ToolGate(db, task, self.store.clock)
+            if decision or failure:
+                telemetry = decision.telemetry if decision else failure.telemetry
+                gate.add_event("model", "Groq evaluated the next sandbox action.", **telemetry,
+                               action=decision.name if decision else None)
+            if mode == "groq" and (failure or self.planner is None):
+                reason = failure.reason if failure else "offline"
+                if reason in {"invalid_arguments", "provider_rejected"}:
+                    task.state, task.message = "failed", "The model returned an unusable sandbox action."
+                    self.record_step(db, task, gate, started)
+                    return True
+                info = {**execution(task), "mode": "deterministic", "provider": "local", "fallback": reason}
+                info.pop("model", None)
+                task.context = {**task.context, "execution": info}
+                gate.add_event("fallback", "Switched to the deterministic sandbox workflow.", reason=reason)
             # Roll back partial tool work while preserving redacted failure events.
             try:
                 with db.begin_nested():
-                    Workflow(gate).advance()
+                    gate.check_decision(source_tool)
+                    Workflow(gate).advance(decision.name if decision else None)
+                    if decision and task.state in {"queued", "awaiting_approval"}:
+                        previous = {
+                            "id": decision.call_id, "name": decision.name,
+                            "result": [{"kind": kind, **{
+                                key: data[key] for key in ("tool", "status", "result", "state", "decision")
+                                if key in data
+                            }} for kind, _, data in gate.events if kind in {"tool_result", "approval", "verification", "fraud"}],
+                        }
+                        # Remove local receipt identifiers before making another provider request.
+                        for item in previous["result"]:
+                            if "result" in item:
+                                item["result"] = {k: v for k, v in item["result"].items() if k != "reference"}
+                        task.context = {**task.context, "previous_tool": previous}
             except Denied as error:
                 task.state, task.message = "blocked", str(error)
             except QuoteChanged as error:
                 approval = db.get(Approval, task.id)
                 if approval is not None:
                     db.delete(approval)
-                task.context = {}
+                reset_context(task)
                 task.step = 0
                 task.attempts = 0
                 task.message = str(error)
@@ -68,13 +175,17 @@ class GoalOrchestrator:
                 task.attempts = 0
                 task.run_after = now
 
-            task.calls = gate.calls
-            task.updated = self.store.clock()
-            for kind, summary, data in gate.events:
-                record(db, task.owner, task.updated, kind, summary, task=task, data=data)
-            if task.state in TERMINAL or task.state in {"blocked", "needs_input"}:
-                record(db, task.owner, task.updated, "task_state", task.message, task=task, data={"state": task.state})
+            self.record_step(db, task, gate, started)
             return True
+
+    def record_step(self, db, task, gate, started):
+        task.calls = gate.calls
+        task.updated = self.store.clock()
+        for kind, summary, data in gate.events:
+            record(db, task.owner, task.updated, kind, summary, task=task, data=data)
+        if task.state in TERMINAL or task.state in {"blocked", "needs_input"}:
+            record(db, task.owner, task.updated, "task_state", task.message, task=task,
+                   data={"state": task.state, "latency_ms": round((monotonic() - started) * 1000)})
 
 
 class Workflow:
@@ -84,15 +195,28 @@ class Workflow:
         self.task = gate.task
         self.tools = SandboxTools(gate)
 
-    def advance(self):
-        stages = {
-            "payment": (self.find_payment, self.reconcile_payment, self.assess_payment, self.file_case,
-                        self.verify_case, self.file_handoff, self.verify_handoff),
-            "travel": (self.compare_travel, self.book_travel, self.verify_booking),
-            "merchant": (self.reconcile_merchant, self.file_case, self.verify_case),
-            "support": (self.file_case, self.verify_case),
-        }
-        stages[self.task.agent][self.task.step]()
+    def advance(self, selected=None):
+        stage = STAGES[self.task.agent][self.task.step]
+        if selected == "request_details" and stage == "find_payment":
+            # Gate the decision using the same session and consent as payment search.
+            self.gate.check_decision("payment.search")
+            self.task.state = "needs_input"
+            self.task.message = "Enter a more specific demo amount or transaction reference."
+            self.gate.add_event("replan", self.task.message)
+            return
+        if selected == "report_findings" and stage == "file_case" and self.task.agent in {"payment", "merchant"}:
+            self.gate.check_decision("payment.search" if self.task.agent == "payment" else "merchant.reconcile")
+            if self.task.agent == "payment":
+                self.finish("pending", "Sandbox ledgers checked. The payment resolution is pending.",
+                            payment=self.task.context["case_evidence"])
+            else:
+                self.finish("pending", "Sandbox settlement discrepancy recorded in this task.",
+                            settlement=self.task.context["settlement"])
+            self.gate.add_event("replan", "The model finished with the verified observations.")
+            return
+        if selected is not None and selected != stage:
+            raise InvalidResult("The model selected an action outside the current checkpoint.")
+        getattr(self, stage)()
         if self.task.state not in {"needs_input", "blocked"}:
             self.task.step += 1
         if self.task.state == "queued":
@@ -136,18 +260,26 @@ class Workflow:
             "reversal_status": facts["reversal_status"] or "UNKNOWN",
         }
         self.save(case_evidence=evidence)
+        if decision["fraud_block"]:
+            self.gate.add_event("fraud", "Sandbox fraud policy held the dispute.", decision="deny",
+                                risk_level=decision["risk_level"])
         if not decision["safe_to_file"]:
             self.finish("pending", "The policy review requires clarification before a case can be filed.", payment=evidence)
         elif evidence["reversal_status"] == "COMPLETED":
             self.finish("verified", "The demo bank record confirms a completed reversal.", payment=evidence)
         elif facts["ghost_success"]:
             self.finish("verified", "The sandbox ledgers confirm the merchant received the payment.", payment=evidence)
+        elif self.task.context.get("objective") == "review":
+            self.finish("verified", "Sandbox payment records checked.", payment=evidence)
 
     def compare_travel(self):
         args = TravelSearch.model_validate({key: self.task.request[key] for key in ("date", "budget_paise")})
         result = self.invoke("travel.compare", args, self.tools.compare_travel)
         if not result["options"]:
             self.task.state, self.task.message = "pending", "No available sandbox fare matched the budget."
+            return
+        if self.task.context.get("objective") == "compare":
+            self.finish("verified", "Available sandbox fares checked.", travel_options=result["options"])
             return
         quote = Quote.model_validate(result["options"][0]["quote"])
         current = self.gate.db.get(Approval, self.task.id)
@@ -182,6 +314,8 @@ class Workflow:
             self.task.state, self.task.message = "pending", "No sandbox settlement records were found for that date."
         elif not report["discrepancy_paise"]:
             self.finish("verified", "Sandbox payments match settlement batches.", settlement=report)
+        elif self.task.context.get("objective") == "review":
+            self.finish("verified", "Sandbox settlement differences checked.", settlement=report)
 
     def file_case(self):
         if self.task.agent == "payment":

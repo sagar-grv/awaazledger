@@ -28,15 +28,26 @@ def demo(tmp_path):
     return state
 
 
-def test_provision_reuses_two_unique_codes_and_status_is_redacted(demo, capsys):
+def test_provision_reuses_three_unique_codes_and_status_is_redacted(demo, capsys):
     original = demo.codes()
     demo.provision()
     assert demo.codes() == original
-    assert len(set(original.values())) == 2
+    assert set(original) == {"consumer", "merchant", "admin"}
+    assert len(set(original.values())) == 3
     demo.status(require_running=False)
     output = capsys.readouterr().out
     assert all(code not in output for code in original.values())
 
+
+
+def test_codes_upgrade_preserves_existing_mobile_login(demo):
+    original = demo.codes()
+    mobile_codes = {account: original[account] for account in ("consumer", "merchant")}
+    local_demo.atomic_json(demo.codes_file, mobile_codes)
+    upgraded = demo.codes()
+    assert all(upgraded[account] == code for account, code in mobile_codes.items())
+    assert upgraded["admin"] not in mobile_codes.values()
+    assert demo.codes() == upgraded
 
 def test_reset_backs_up_only_initialized_sandbox(demo, tmp_path):
     legacy = tmp_path / "awaazledger.db"
@@ -48,7 +59,7 @@ def test_reset_backs_up_only_initialized_sandbox(demo, tmp_path):
     demo.reset()
     assert not demo.database.exists()
     assert legacy.read_bytes() == b"untouched legacy fixture"
-    assert len(demo.codes()) == 2
+    assert len(demo.codes()) == 3
     (backup,) = (demo.directory / "backups").glob("*.sqlite3")
     with closing(sqlite3.connect(backup)) as db:
         assert db.execute("SELECT count(*) FROM sandbox_accounts").fetchone()[0] == users

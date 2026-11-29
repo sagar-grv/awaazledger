@@ -56,6 +56,14 @@ function Command-Path {
     if ($Found) { return $Found.Source }
 }
 
+function Use-LocalOcr {
+    if (Command-Path 'tesseract.exe') { return }
+    $Directory = Join-Path $env:ProgramFiles 'Tesseract-OCR'
+    if (Test-Path -LiteralPath (Join-Path $Directory 'tesseract.exe') -PathType Leaf) {
+        $env:Path = "$Directory;$env:Path"
+    }
+}
+
 function Install-Winget {
     param([string] $Id)
     $Winget = Command-Path 'winget.exe'
@@ -376,7 +384,13 @@ if ($Action -eq 'Bootstrap') {
         $Acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
             $Identity, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
     }
-    Set-Acl -LiteralPath $StateDirectory -AclObject $Acl
+    # Persist only the owner and access rules, without requiring audit-policy privileges.
+    $Directory = [IO.DirectoryInfo]::new($StateDirectory)
+    if ($PSVersionTable.PSEdition -eq 'Desktop') {
+        $Directory.SetAccessControl($Acl)
+    } else {
+        [IO.FileSystemAclExtensions]::SetAccessControl($Directory, $Acl)
+    }
 }
 try {
     $OperationLock = [IO.File]::Open((Join-Path $StateDirectory 'windows-demo.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
@@ -385,8 +399,9 @@ try {
 }
 try {
     switch ($Action) {
-        'Bootstrap' { Invoke-Bootstrap }
+        'Bootstrap' { Use-LocalOcr; Invoke-Bootstrap }
         'Start' {
+            Use-LocalOcr
             Invoke-Controller @('start')
             if ($ShowCodes) { Invoke-Controller @('codes') }
         }

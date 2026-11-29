@@ -21,7 +21,8 @@ ROOT = Path(__file__).resolve().parents[1]
 URL = "https://localhost:8443"
 HEALTH = "/api/v1/sandbox/health"
 COLLISION_MESSAGE = "Another demo command is using this checkout's state."
-ACCOUNTS = ("consumer", "merchant")
+ACCOUNTS = ("consumer", "merchant", "admin")
+ADMIN_URL = f"{URL}/admin"
 
 
 class DemoError(Exception):
@@ -131,11 +132,15 @@ class Demo:
         if read_json(self.directory / "workspace.json") != {"workspace": str(ROOT)}:
             raise DemoError("This demo state belongs to another checkout.")
         codes = read_json(self.codes_file)
-        if not isinstance(codes, dict) or set(codes) != set(ACCOUNTS) or any(
+        if not isinstance(codes, dict) or set(codes) not in (set(ACCOUNTS), {"consumer", "merchant"}) or any(
             not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", code)
             for code in codes.values()
-        ) or len(set(codes.values())) != len(ACCOUNTS):
+        ) or len(set(codes.values())) != len(codes):
             raise DemoError("The local account codes are invalid.")
+        if "admin" not in codes:
+            # Extend an existing installation without rotating its Android access codes.
+            codes["admin"] = secrets.token_urlsafe(32)
+            atomic_json(self.codes_file, codes)
         return codes
 
     def show_codes(self):
@@ -194,6 +199,7 @@ class Demo:
         if self.active(previous):
             if self.health(previous["instance"]):
                 print(f"Already running at {URL}")
+                print(f"Admin dashboard  {ADMIN_URL}")
                 return
             raise DemoError(f"The managed process is active but unhealthy. See {self.log_path(previous['instance'])}")
         if self.web.is_symlink() or self.web.is_junction() or not (self.web / "index.html").is_file():
@@ -241,6 +247,7 @@ class Demo:
         while process.poll() is None and time.monotonic() < deadline:
             if self.health(instance):
                 print(f"Ready at {URL}")
+                print(f"Admin dashboard  {ADMIN_URL}")
                 print(f"Backend log  {log_path}")
                 return
             time.sleep(0.25)
@@ -262,6 +269,7 @@ class Demo:
         if not self.health(run["instance"]):
             raise DemoError(f"Unhealthy. See {self.log_path(run['instance'])}")
         print(f"Running at {URL}")
+        print(f"Admin dashboard  {ADMIN_URL}")
         print(f"Backend log  {self.log_path(run['instance'])}")
 
     def require_stopped(self):

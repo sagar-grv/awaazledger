@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+import os
 from pathlib import Path
 import shutil
 from uuid import uuid4
@@ -16,8 +17,8 @@ from app.sandbox.tools import SandboxTools
 from app.sandbox_main import PREFIX, create_app
 
 PAYMENT = "Resolve my ₹2,000 failed payment"
-TRAVEL = "Find a Pune–Mumbai bus tomorrow under ₹800"
-SETTLEMENT = "Yesterday's settlements don't match payments"
+TRAVEL = "Book a Pune–Mumbai bus tomorrow under ₹800"
+SETTLEMENT = "Resolve yesterday's settlements that don't match payments"
 CODES = {role: f"synthetic-test-credential-for-{role}" for role in ("consumer", "consumer2", "merchant", "merchant2")}
 
 
@@ -317,7 +318,8 @@ def test_sandbox_isolated_from_legacy_routes(demo):
     assert api.get(f"{PREFIX}/health").json() == {"status": "ok", "mode": "sandbox", "simulated": True}
     assert api.get("/api/v1/escalations").status_code == 404
     assert api.get("/api/v1/ingest/demo-users").status_code == 404
-    assert Path(store.path).stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":
+        assert Path(store.path).stat().st_mode & 0o777 == 0o600
 
 
 def test_voice_fixture_and_positive_screenshot_are_local(demo, monkeypatch):

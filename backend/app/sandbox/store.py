@@ -20,6 +20,7 @@ from app.models.transaction import Transaction
 from app.models.user import User
 
 IST = ZoneInfo("Asia/Kolkata")
+ADMIN_ROLE = "admin"
 ACCOUNTS = {
     "consumer": (1, "consumer"),
     "consumer2": (2, "consumer"),
@@ -30,9 +31,11 @@ SCOPES = {
     "payment": {"transaction.read": "Read your demo transactions and reconcile ledger records"},
     "travel": {"travel.read": "Find and compare sandbox bus fares", "travel.book": "Book a sandbox seat after your approval"},
     "merchant": {"settlement.read": "Compare your demo payments and settlement batches"},
+    "loan": {"loan.plan": "Review synthetic loan products and sample documents",
+             "loan.submit": "Submit a sandbox loan application after your approval"},
     "support": {"case.write": "File and verify sandbox support cases and handoffs"},
 }
-ROLES = {"consumer": ("payment", "travel", "support"), "merchant": ("merchant", "support")}
+ROLES = {"consumer": ("payment", "travel", "loan", "support"), "merchant": ("merchant", "loan", "support")}
 
 
 def fingerprint(value: str) -> str:
@@ -171,7 +174,7 @@ class SandboxStore:
         self.clock = clock
         self.credentials = {
             alias: fingerprint(code) for alias, code in credentials.items()
-            if alias in ACCOUNTS and len(code) >= 24
+            if alias in (*ACCOUNTS, ADMIN_ROLE) and len(code) >= 24
         }
         if len(set(self.credentials.values())) != len(self.credentials):
             raise ValueError("Each sandbox account requires a unique access code")
