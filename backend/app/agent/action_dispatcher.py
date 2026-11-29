@@ -1,7 +1,8 @@
 """Action dispatcher executing financial operations, regulatory claims, and audit entries."""
 
 import json
-from typing import Dict, Any, List, Optional
+from typing import TYPE_CHECKING, Dict, Any, List, Optional
+from uuid import uuid4
 from datetime import datetime, timezone, timedelta
 from sqlalchemy.orm import Session
 from app.core.config import settings
@@ -14,6 +15,9 @@ from app.schemas.dispute import ActionType, AgentDecision
 from app.services.audit_service import AuditService
 from app.core.logging import logger
 
+if TYPE_CHECKING:
+    from app.sandbox.store import SandboxAction
+
 
 class ActionDispatcher:
     """Executes atomic financial, regulatory, and reporting actions authorized by policy engine."""
@@ -21,6 +25,29 @@ class ActionDispatcher:
     def __init__(self, db: Session):
         self.db = db
         self.audit_service = AuditService()
+
+    def record_sandbox_case(
+        self, owner: str, kind: str, action_key: str, evidence: Dict[str, Any],
+    ) -> "SandboxAction":
+        """Stage a local case or handoff in the caller's sandbox transaction."""
+        from app.sandbox.store import SandboxAction
+
+        if kind not in {"payment_case", "settlement_case", "support_case", "handoff"}:
+            raise ValueError("Unsupported sandbox case type")
+        existing = self.db.query(SandboxAction).filter_by(
+            owner=owner, kind=kind, action_key=action_key,
+        ).one_or_none()
+        if existing is not None:
+            return existing
+
+        case = SandboxAction(
+            reference=f"DEMO-CASE-{uuid4().hex[:16].upper()}",
+            owner=owner, kind=kind, action_key=action_key,
+            status="QUEUED" if kind == "handoff" else "PENDING", evidence=evidence,
+        )
+        self.db.add(case)
+        self.db.flush()
+        return case
 
     def execute(
         self,

@@ -57,3 +57,8 @@ whatsapp_bridge/*.log
 .vscode/
 *.swp
 *.swo
+
+# Mobile sandbox
+/frontend/dist-mobile/
+/frontend/playwright-report/
+/frontend/test-results/

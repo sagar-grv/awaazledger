@@ -78,10 +78,12 @@ def transcribe_voice(
     filename: str,
     content: bytes,
     default_language: Optional[str] = None,
+    *,
+    mock_only: bool = False,
 ) -> AwaitableDict:
     """Transcribes audio payload to vernacular transcript and extracts structured entities."""
     # 1. Attempt optional live Sarvam STT if enabled
-    real_result = _try_real_sarvam_stt(filename, content)
+    real_result = None if mock_only else _try_real_sarvam_stt(filename, content)
     if real_result:
         return AwaitableDict(real_result)
 

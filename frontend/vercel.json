@@ -2,6 +2,11 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "git": {
+    "deploymentEnabled": {
+      "codex/awaazledger-2-goal-orchestrator": false
+    }
+  },
   "rewrites": [
     {
       "source": "/(.*)",

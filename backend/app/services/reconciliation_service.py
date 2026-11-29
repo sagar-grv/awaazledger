@@ -1,6 +1,6 @@
 """Deterministic three-way reconciliation service across Bank CBS, NPCI UDIR, and Paytm Ledger."""
 
-from typing import Dict, Any, Optional, List
+from typing import Callable, Dict, Any, Optional, List
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from app.db.session import SessionLocal
@@ -10,6 +10,10 @@ from app.services.cbs_client import CBSClient
 from app.services.npci_client import NPCIClient
 from app.services.paytm_ledger_client import PaytmLedgerClient
 from app.services.trust_service import TrustService
+
+
+def _query_directly(_name: str, query: Callable[[], dict]) -> dict:
+    return query()
 
 
 class ReconciliationService:
@@ -81,16 +85,18 @@ class ReconciliationService:
         user_id: int,
         claimed_amount: Optional[float] = None,
         channel: str = "SIMULATOR",
+        query_provider: Optional[Callable[[str, Callable[[], dict]], dict]] = None,
     ) -> Dict[str, Any]:
         """Core deterministic 3-way reconciliation engine."""
         db = self._get_db()
         should_close = self._db is None
         try:
             # 1. Fetch raw facts from all 4 providers
-            cbs_data = self.cbs_client.query_bank_cbs(utr=utr, user_id=user_id)
-            npci_data = self.npci_client.query_npci_udir(utr=utr)
-            paytm_data = self.paytm_client.query_paytm_ledger(utr=utr)
-            trust_data = self.trust_service.get_user_trust(user_id=user_id)
+            lookup = query_provider or _query_directly
+            cbs_data = lookup("cbs.lookup", lambda: self.cbs_client.query_bank_cbs(utr=utr, user_id=user_id))
+            npci_data = lookup("npci.lookup", lambda: self.npci_client.query_npci_udir(utr=utr))
+            paytm_data = lookup("ledger.lookup", lambda: self.paytm_client.query_paytm_ledger(utr=utr))
+            trust_data = lookup("trust.lookup", lambda: self.trust_service.get_user_trust(user_id=user_id))
 
             # 2. Extract and correlate signals
             cbs_found = cbs_data.get("found", False)
