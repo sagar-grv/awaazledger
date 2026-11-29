@@ -2,8 +2,11 @@
 
 from contextlib import closing
 import importlib.util
+import os
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 
 from fastapi.testclient import TestClient
 import pytest
@@ -105,3 +108,20 @@ def test_bundled_web_does_not_shadow_authenticated_api(tmp_path):
     assert client.get("/api/v1/sandbox/tasks").status_code == 401
     assert client.get("/api/v1/ingest/demo-users").status_code == 404
     assert client.get("/codes.json").status_code == 404
+
+
+def test_sandbox_timezone_is_available_without_os_zoneinfo():
+    # Windows Python does not provide the system IANA timezone database.
+    result = subprocess.run(
+        [sys.executable, "-c", (
+            "from datetime import datetime, timedelta; "
+            "from app.sandbox.store import IST; "
+            "assert datetime(2026, 1, 1, tzinfo=IST).utcoffset() == timedelta(hours=5, minutes=30)"
+        )],
+        cwd=CONTROLLER.parents[1] / "backend",
+        env={**os.environ, "PYTHONTZPATH": ""},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr

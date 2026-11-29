@@ -9,3 +9,4 @@ python-multipart>=0.0.9
 pillow>=10.0.0
 pytesseract>=0.3.10
 qrcode[pil]>=7.4.2
+tzdata>=2024.1
