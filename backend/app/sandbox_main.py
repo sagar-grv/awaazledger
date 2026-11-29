@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, FastAPI, File, Header, HTTPException, Qu
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -120,7 +121,8 @@ def task_snapshot(task: Task) -> dict:
     }
 
 
-def create_app(store: SandboxStore, *, automatic: bool = True) -> FastAPI:
+def create_app(store: SandboxStore, *, automatic: bool = True, web_dir: Path | None = None,
+               instance: str | None = None) -> FastAPI:
     orchestrator = GoalOrchestrator(store)
 
     @asynccontextmanager
@@ -211,7 +213,10 @@ def create_app(store: SandboxStore, *, automatic: bool = True) -> FastAPI:
 
     @api.get("/health")
     def health():
-        return {"status": "ok", "mode": "sandbox", "simulated": True}
+        return JSONResponse(
+            {"status": "ok", "mode": "sandbox", "simulated": True},
+            headers={"X-Awaaz-Demo-Instance": instance} if instance else None,
+        )
 
     @api.post("/session")
     def login(payload: Login, request: Request):
@@ -516,11 +521,20 @@ def create_app(store: SandboxStore, *, automatic: bool = True) -> FastAPI:
             return {"transcript": result["transcript"], "language": result["language"], "simulated": True}
 
     app.include_router(api)
+    if web_dir is not None:
+        if not (web_dir / "index.html").is_file():
+            raise ValueError("The mobile sandbox web bundle has no index.html.")
+        app.mount("/", StaticFiles(directory=web_dir, html=True), name="sandbox-web")
     return app
 
 
-app = create_app(SandboxStore(
-    Path(os.getenv("AWAAZ_SANDBOX_DB", "awaaz-mobile.sqlite3")),
-    {alias: os.environ[f"AWAAZ_SANDBOX_{alias.upper()}_CODE"] for alias in ACCOUNTS
-     if f"AWAAZ_SANDBOX_{alias.upper()}_CODE" in os.environ},
-))
+_web_dir = os.getenv("AWAAZ_SANDBOX_WEB_DIR")
+app = create_app(
+    SandboxStore(
+        Path(os.getenv("AWAAZ_SANDBOX_DB", "awaaz-mobile.sqlite3")),
+        {alias: os.environ[f"AWAAZ_SANDBOX_{alias.upper()}_CODE"] for alias in ACCOUNTS
+         if f"AWAAZ_SANDBOX_{alias.upper()}_CODE" in os.environ},
+    ),
+    web_dir=Path(_web_dir) if _web_dir else None,
+    instance=os.getenv("AWAAZ_SANDBOX_INSTANCE"),
+)
