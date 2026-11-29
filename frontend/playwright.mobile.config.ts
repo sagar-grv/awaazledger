@@ -33,6 +33,7 @@ export default defineConfig({
       env: {
         AWAAZ_SANDBOX_PYTHON: process.env.AWAAZ_SANDBOX_PYTHON || 'python',
         AWAAZ_SANDBOX_WEB_DIR: '',
+        AWAAZ_SANDBOX_OFFLINE: '1',
         AWAAZ_SANDBOX_DB: join(runDir, 'test.sqlite3'),
         AWAAZ_SANDBOX_CONSUMER_CODE: consumerCode,
         AWAAZ_SANDBOX_MERCHANT_CODE: merchantCode,

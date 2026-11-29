@@ -14,7 +14,7 @@
 
 ## AwaazLedger 2.0 mobile sandbox
 
-The mobile sandbox supports payment disputes, travel booking, and merchant settlement review with scoped permissions, approvals, and an activity timeline. Run the mobile and legacy demos in separate local modes. [Local setup and judge walkthrough](docs/mobile-sandbox.md)
+The mobile sandbox supports payment disputes, travel bookings, merchant settlement review, and synthetic loan applications. Ask Awaaz can route and coordinate tasks using Groq, with a labeled deterministic fallback. Tools run locally with scoped permissions, explicit approvals for booking and loan submission, and verified receipts. The separate laptop console shows redacted backend activity at `https://localhost:8443/admin`. [Windows and Android setup, troubleshooting, and judge walkthrough](docs/windows-local-demo.md)
 
 ## 💡 Overview & The Problem
 

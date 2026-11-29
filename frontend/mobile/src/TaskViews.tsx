@@ -1,10 +1,10 @@
-import { Check, ChevronRight, ListChecks, LockKeyhole, ReceiptText } from 'lucide-react'
+import { Check, ChevronRight, GitBranch, ListChecks, LockKeyhole, ReceiptText } from 'lucide-react'
 import type { Activity, Control, Fields, Quote, Receipt, Task } from './api'
 import { rupees } from './api'
 
 export const agents = {
   payment: 'Payment dispute', travel: 'Travel booking', merchant: 'Merchant settlement',
-  support: 'Support', unclassified: 'New task',
+  support: 'Support', loan: 'Loan application', master: 'Multi-agent plan', unclassified: 'New task',
 }
 
 export const states: Record<Task['state'], string> = {
@@ -30,6 +30,19 @@ export function TaskList({ tasks, open }: { tasks: Task[]; open: (task: Task) =>
       ))}
     </div>
   ) : <div className="empty-state">Your demo tasks will appear here.</div>
+}
+
+export function Specialists({ tasks, open, busy }: { tasks: NonNullable<Task['children']>; open: (id: string) => void; busy: boolean }) {
+  return <section className="panel">
+    <h2><GitBranch size={20} /> Specialist tasks</h2>
+    {tasks.length ? <div className="item-list">{tasks.map(task => <button className="list-item" key={task.id}
+      disabled={busy} onClick={() => open(task.id)}>
+      <span className="square"><ListChecks size={19} /></span>
+      <span className="item-copy"><strong>{agents[task.agent]}</strong><small>{task.message}</small></span>
+      <Status state={task.state} />
+      <ChevronRight size={18} className="list-arrow" aria-hidden />
+    </button>)}</div> : <div className="empty-state">Awaiting specialist tasks from the sandbox.</div>}
+  </section>
 }
 
 export function Timeline({ events }: { events: Activity[] }) {
@@ -61,7 +74,8 @@ export function Plan({ task }: { task: Task }) {
       <h2><ListChecks size={20} /> Plan & progress</h2>
       <ol className="steps">
         {task.plan.map((step, index) => (
-          <li key={step} className={index === task.step ? 'step-current' : ''}>
+          <li key={`${index}-${step}`} className={index === task.step ? 'step-current' : ''}
+            aria-current={index === task.step ? 'step' : undefined}>
             <span className={index < task.step ? 'step-done' : ''}>
               {index < task.step ? <Check size={15} aria-label="Completed" /> : index + 1}
             </span>
@@ -126,10 +140,16 @@ function PaymentFacts({ payment }: { payment: Fields }) {
 export function Results({ task }: { task: Task }) {
   const result = task.result
   const settlement = result.settlement
-  if (Object.keys(result).length === 0) return null
+  if (Object.keys(result).every(key => key === 'loan_application')) return null
   return <section className="panel">
     <h2><ReceiptText size={20} /> Results & receipts</h2>
     {result.payment && <PaymentFacts payment={result.payment} />}
+    {result.travel_options && <ul className="fare-options" aria-label="Available sandbox fares">
+      {result.travel_options.map(({ quote, departure, arrival }) => <li key={quote.trip_id}>
+        <span>{quote.operator} <small>{quote.date} · {departure}–{arrival} IST · {quote.boarding}</small></span>
+        <strong>{rupees(quote.fare_paise)}</strong>
+      </li>)}
+    </ul>}
     {settlement && <>
       <p className="muted">Sandbox business day · {settlement.date} IST</p>
       <dl className="fact-list">
@@ -158,6 +178,8 @@ export function Conversation({ task }: { task: Task }) {
     travel: route && budget && date ? `Find a bus from ${route} under ${rupees(budget)} on ${date}.` : 'Find a sandbox bus.',
     merchant: date ? `Review my demo settlements for ${date}.` : 'Review my demo settlements.',
     support: 'Open a sandbox support case.',
+    loan: amount ? `Explore a ${rupees(amount)} sandbox loan.` : 'Explore a sandbox loan.',
+    master: 'Coordinate my demo goals.',
     unclassified: 'Describe a demo task.',
   }[task.agent]
   return <div className="conversation">

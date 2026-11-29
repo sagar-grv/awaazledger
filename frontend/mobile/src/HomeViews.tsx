@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, ArrowUpRight, BusFront, ChevronRight, CircleHelp, CreditCard, LockKeyhole,
-  ScanLine, ShieldCheck, Sparkles, Store } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, BusFront, ChevronRight, CircleHelp, CreditCard, Landmark,
+  LockKeyhole, ReceiptText, ScanLine, Smartphone, Sparkles, Store, Wallet } from 'lucide-react'
 import { rupees, type DemoTransaction, type Session } from './api'
 
 export const prompts = {
   payment: 'Resolve my ₹2,000 failed payment',
   travel: 'Find a Pune–Mumbai bus tomorrow under ₹800',
   merchant: "Yesterday’s settlements don’t match payments",
+  loan: 'Help me apply for a ₹2 lakh business loan',
   support: 'Open a sandbox support case',
 }
 
@@ -22,52 +23,60 @@ export function Home({ session, ask, go }: {
 }) {
   const merchant = session.role === 'merchant'
   return <>
-    <section className="hero">
-      <div>
-        <p className="section-label">{merchant ? 'Merchant workspace' : 'Consumer workspace'}</p>
-        <h1>{merchant ? 'Merchant overview' : 'Your demo wallet'}</h1>
-        <p>{merchant ? 'Compare your payments and settlement records.' : 'Explore demo payments and travel in one place.'}</p>
-      </div>
-      <button className="button hero-button" onClick={() => go(merchant ? 'merchant' : 'scanner')}>
-        {merchant ? <Store size={20} /> : <ScanLine size={21} />}
-        {merchant ? 'Settlements' : 'Scan & Pay'}
-        <ArrowRight size={17} />
+    <div className="wallet-heading">
+      <h1>{merchant ? 'Merchant overview' : 'Your demo wallet'}</h1>
+      <p>Independent concept demo · Simulated records</p>
+    </div>
+    {merchant ? <section className="wallet-section" aria-labelledby="merchant-tools">
+      <h2 id="merchant-tools">Merchant tools</h2>
+      <button className="scan-tile" onClick={() => go('merchant')}>
+        <span className="scan-icon"><Store size={27} /></span>
+        <span><strong>Settlements</strong><small>Compare payments and batches</small></span>
+        <ArrowRight size={20} />
       </button>
-      <div className="hero-rings" aria-hidden />
-    </section>
-    <section className="quick-section">
-      <h2>{merchant ? 'Merchant tools' : 'Quick access'}</h2>
-      <div className="quick-grid">
-        {merchant ? <>
-          <Quick icon={<Store />} title="Settlements" subtitle="Payments and batches" onClick={() => go('merchant')} />
-          <Quick icon={<CircleHelp />} title="Support" subtitle="Open a demo case" onClick={() => ask(prompts.support)} />
-        </> : <>
-          <Quick icon={<CreditCard />} title="Transactions" subtitle="Browse demo records" onClick={() => go('transactions')} />
-          <Quick icon={<BusFront />} title="Bus travel" subtitle="Search demo routes" onClick={() => go('travel')} />
-        </>}
-      </div>
-    </section>
-    <section className="aw-card">
-      <span className="square square-violet"><Sparkles size={22} /></span>
-      <div>
-        <h2>Ask Awaaz</h2>
-        <p>{merchant ? 'Start a settlement review with one goal.' : 'Resolve a payment issue or find a bus with one goal.'}</p>
-      </div>
-      <button className="icon-button arrow-button" aria-label="Start an Ask Awaaz task"
-        onClick={() => ask(merchant ? prompts.merchant : '')}><ArrowUpRight size={23} /></button>
-    </section>
-    <p className="safety-note"><ShieldCheck size={17} /> Sandbox records and actions are simulated.</p>
+      <Service icon={<CircleHelp />} title="Support" subtitle="Open a demo case" onClick={() => ask(prompts.support)} />
+    </section> : <>
+      <section className="wallet-section" aria-labelledby="upi-services">
+        <h2 id="upi-services">UPI money transfer</h2>
+        <button className="scan-tile" aria-label="Scan & Pay" onClick={() => go('scanner')}>
+          <span className="scan-icon"><ScanLine size={29} /></span>
+          <span><strong>Scan &amp; Pay</strong><small>Open the sandbox QR scanner</small></span>
+          <ArrowRight size={20} />
+        </button>
+        <div className="service-grid">
+          <Service icon={<Wallet />} title="Balance & history" subtitle="Demo transactions" onClick={() => go('transactions')} />
+          <Service icon={<ArrowUpRight />} title="Send money" />
+        </div>
+      </section>
+      <section className="wallet-section" aria-labelledby="daily-services">
+        <h2 id="daily-services">Travel, bills &amp; finance</h2>
+        <div className="service-grid">
+          <Service icon={<BusFront />} title="Bus travel" subtitle="Search demo routes" onClick={() => go('travel')} />
+          <Service icon={<Landmark />} title="Loans" subtitle="Explore demo products" onClick={() => ask(prompts.loan)} />
+          <Service icon={<Smartphone />} title="Mobile recharge" />
+          <Service icon={<ReceiptText />} title="Bill payments" />
+        </div>
+      </section>
+    </>}
   </>
 }
 
-function Quick({ icon, title, subtitle, onClick }: {
-  icon: React.ReactNode; title: string; subtitle: string; onClick: () => void;
+function Service({ icon, title, subtitle = 'Demo unavailable', onClick }: {
+  icon: React.ReactNode; title: string; subtitle?: string; onClick?: () => void;
 }) {
-  return <button className="quick-card" onClick={onClick}>
+  const content = <>
     <span className="square">{icon}</span>
-    <strong>{title}</strong>
-    <small>{subtitle}</small>
-    <ChevronRight size={17} className="quick-arrow" aria-hidden />
+    <span><strong>{title}</strong><small>{subtitle}</small></span>
+  </>
+  return onClick ? <button className="service" onClick={onClick}>{content}</button>
+    : <div className="service service-unavailable">{content}</div>
+}
+
+export function AskEntry({ ask }: { ask: () => void }) {
+  return <button className="ask-entry" onClick={ask} aria-label="Ask Awaaz">
+    <span className="square"><Sparkles size={21} /></span>
+    <span><strong>Ask Awaaz AI</strong><small>Get help with a demo task</small></span>
+    <ChevronRight size={20} aria-hidden />
   </button>
 }
 

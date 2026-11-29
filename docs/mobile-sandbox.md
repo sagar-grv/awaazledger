@@ -38,28 +38,36 @@ The legacy demo can auto-create consent, has permissive key and CORS defaults, a
 ```mermaid
 flowchart TD
     UI[Mobile sandbox] --> API[Authenticated sandbox API]
-    API --> DB[(Sandbox SQLite)]
-    DB --> Worker[Goal runner]
+    API --> Master[Master goal routing]
+    Master <-->|Synthetic goal and redacted observations| Groq[Optional Groq function calls]
+    Master --> DB[(Sandbox SQLite)]
+    DB --> Worker[Durable specialist runner]
     Worker --> Gate[Account role, scope, session, and task checks]
     Gate --> Payment[Payment reconciliation and risk]
     Gate --> Travel[Sandbox inventory and booking]
     Gate --> Merchant[Merchant settlement comparison]
+    Gate --> Loan[Synthetic loan catalog and local OCR]
     Gate --> Support[Sandbox case dispatcher]
     Approval[Exact quote approval] --> Gate
+    Consent[Approval bound to reviewed loan terms] --> Loan
     Payment --> DB
     Travel --> DB
     Merchant --> DB
+    Loan --> DB
     Support --> DB
     DB --> Events[Redacted events and verified receipts]
     Events --> UI
+    Events --> Admin[Separate authenticated operations dashboard]
     Legacy[Legacy frontend] --> LegacyAPI[Separate legacy API and database]
 ```
 
 **API contract.** Routes under `/api/v1/sandbox` use bearer sessions issued by `POST /session`. `GET /permissions`, `PUT /permissions`, and `PUT /pause` expose account-level controls. `POST /tasks` takes goal text, a language, and a client idempotency key, with an optional sandbox transaction or screenshot evidence reference. `GET /tasks` and `GET /tasks/{id}` return snapshots. Task controls, clarification, and approval use task subroutes. `GET /activity?after={cursor}` returns account-scoped backend events, optionally filtered by an owned task. `POST /evidence` accepts a PNG or JPEG, and `POST /voice` loads an explicitly selected bundled voice sample.
 
+Groq can create a coordinating task with links to up to three specialist tasks owned by the same account. Each child retains its own checkpoint, permissions, and approval. The loan subroutes under `/tasks/{id}/loan` handle catalog selection, a synthetic document, review, and a separate approval challenge. Approval is tied to the exact draft revision and verified against the stored application. The operations UI uses a separate admin bearer session. It receives allowlisted event fields and measured API and model usage.
+
 **Durability and control.** Accounts have separate consumer and merchant scopes. A task or direct tool call uses an active session and grant, with account grants expiring after 30 minutes. Tasks retain their plan, checkpoint, bounded retry state, and redacted events across restarts. SQLite serializes the next tool with a pause, revocation, or write. A pause or revocation applies before subsequent calls, including after a worker restart. Approved booking arguments expire after five minutes and are bound to the account, task, session, quote, fare, operator, boarding location, and demo passenger. A changed or expired quote requires a new approval. Local side effects, deduplication, and activity are committed together. A side effect recorded before a later verification failure is shown with verification pending.
 
-**Data boundary.** The sandbox registry serves synthetic transactions, case references, fares, bookings, and settlement batches from the sandbox database. The parser supports the documented use cases and never sends goal or OCR text to a model. Local OCR retains typed amount and hashed reference fields. Activity contains redacted inputs and allowlisted tool results. Screenshot bytes, raw OCR text, and free-form goal text are discarded. Session tokens are stored as digests on the server and held in browser memory. Keep the web server on loopback and use local HTTPS for the Android app. All receipts are simulated. Any timing or test-count claim should cite the run that produced it.
+**Data boundary.** The sandbox registry serves synthetic transactions, case references, fares, bookings, and settlement batches from the sandbox database. Without a Groq key the parser runs locally. When enabled, Groq receives the synthetic goal with local reference numbers masked and redacted tool observations. Screenshots and raw OCR stay local. Local OCR retains typed amount and hashed reference fields. Activity contains redacted inputs and allowlisted tool results. Screenshot bytes, raw OCR text, and free-form goal text are discarded. Session tokens are stored as digests on the server and held in browser memory. Keep the web server on loopback and use local HTTPS for the Android app. All receipts are simulated. Any timing or test-count claim should cite the run that produced it.
 
 ## Android debug package
 

@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Activity as ActivityIcon, ArrowLeft, AudioLines, BusFront, ChevronRight, CircleHelp, CreditCard,
-  Home as HomeIcon, ImagePlus, ListChecks, LogOut, Send, ShieldCheck, Sparkles, Store, X } from 'lucide-react'
+import { Activity as ActivityIcon, ArrowLeft, AudioLines, Bell, BusFront, ChevronRight, CircleHelp, CreditCard,
+  Home as HomeIcon, ImagePlus, Landmark, ListChecks, LogOut, Mic, Send, ShieldCheck, Sparkles, Square,
+  Store, UserRound, Volume2, VolumeX, X } from 'lucide-react'
 import { ApiError, client, signIn, type Activity, type Control, type DemoTransaction, type Goal,
   type Language, type Permission, type Privacy, type Quote, type Session, type Task } from './api'
-import { Brand, ContextPage, Home, PaymentPreview, Scanner, TransactionDetail, TransactionList, prompts } from './HomeViews'
-import { agents, Conversation, FareApproval, Plan, Results, Status, TaskList, Timeline } from './TaskViews'
+import { AskEntry, Brand, ContextPage, Home, PaymentPreview, Scanner, TransactionDetail, TransactionList, prompts } from './HomeViews'
+import { agents, Conversation, FareApproval, Plan, Results, Specialists, Status, TaskList, Timeline } from './TaskViews'
+import { LoanWorkspace } from './LoanViews'
+import { useAndroidSpeech } from './voice'
 
-type Screen = 'home' | 'tasks' | 'task' | 'activity' | 'privacy' | 'transactions' | 'transaction' | 'travel' | 'merchant' | 'scanner' | 'payment'
+type Screen = 'home' | 'tasks' | 'task' | 'activity' | 'privacy' | 'transactions' | 'transaction' | 'travel' | 'merchant' | 'scanner' | 'payment' | 'profile'
 const emptyGoal: Goal = { text: '', language: 'en', evidence_id: null, transaction_id: null }
 const finalStates: Task['state'][] = ['verified', 'pending', 'handoff', 'failed', 'cancelled']
 const nav = [
@@ -87,6 +90,8 @@ function Workspace({ session, signOut }: { session: Session; signOut: () => void
   const [busy, setBusy] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [voiceOpen, setVoiceOpen] = useState(false)
+  const [parentTaskId, setParentTaskId] = useState<string | null>(null)
+  const { native, microphone, listening, listen, cancel: cancelSpeech, speak, stop: stopSpeech } = useAndroidSpeech()
   const inFlight = useRef(false)
   const requestKey = useRef<{ draft: string; key: string } | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -95,7 +100,7 @@ function Workspace({ session, signOut }: { session: Session; signOut: () => void
   const taskId = task?.id
   const scanner = screen === 'scanner' || screen === 'payment'
 
-  async function act(operation: () => Promise<void>, setError = setStatusError) {
+  async function act(operation: () => Promise<void>, setError: (message: string) => void = setStatusError) {
     if (inFlight.current) return
     inFlight.current = true
     setBusy(true)
@@ -111,14 +116,17 @@ function Workspace({ session, signOut }: { session: Session; signOut: () => void
   }
 
   const go = useCallback((destination: Screen) => {
+    cancelSpeech()
+    stopSpeech()
     setStatusError('')
     setScreenError('')
     setScreen(destination)
-  }, [])
+  }, [cancelSpeech, stopSpeech])
 
   const paymentPreview = useCallback(() => go('payment'), [go])
 
   function ask(text = '', transactionId: number | null = null) {
+    stopSpeech()
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setDraft({ ...emptyGoal, text, transaction_id: transactionId })
     setComposeError('')
@@ -127,9 +135,16 @@ function Workspace({ session, signOut }: { session: Session; signOut: () => void
     setTask(null)
   }
 
-  function openTask(value: Task) {
+  function closeComposer() {
+    cancelSpeech()
+    setComposerOpen(false)
+  }
+
+  function openTask(value: Task, parent: string | null = null) {
     setDraft(emptyGoal)
     setTask(value)
+    setParentTaskId(parent)
+    setVoiceOpen(false)
     go('task')
   }
 
@@ -202,6 +217,7 @@ function Workspace({ session, signOut }: { session: Session; signOut: () => void
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (listening) return
     const current = screen === 'task' && !composerOpen && task?.state === 'needs_input' ? task : null
     // A network retry reuses the key for this exact submission.
     const key = JSON.stringify(draft)
@@ -211,7 +227,7 @@ function Workspace({ session, signOut }: { session: Session; signOut: () => void
       const value = current ? await api.clarify(current.id, draft) : await api.create(draft, idempotencyKey)
       requestKey.current = null
       setComposerOpen(false)
-      openTask(value)
+      openTask(value, current ? parentTaskId : null)
     }, composerOpen ? setComposeError : setStatusError)
   }
 
@@ -220,6 +236,16 @@ function Workspace({ session, signOut }: { session: Session; signOut: () => void
       const sample = await api.voice(fixture)
       setDraft(value => ({ ...value, text: sample.transcript, language: sample.language }))
     }, composerOpen ? setComposeError : setStatusError)
+  }
+
+  function useMicrophone() {
+    if (listening) {
+      cancelSpeech()
+      return
+    }
+    const showError = composerOpen ? setComposeError : setStatusError
+    showError('')
+    void listen(draft.language, transcript => setDraft(value => ({ ...value, text: transcript })), showError)
   }
 
   function image(file?: File) {
@@ -258,26 +284,35 @@ function Workspace({ session, signOut }: { session: Session; signOut: () => void
 
   const form = (label: string) => <form className="goal-form" onSubmit={submit}>
     <label htmlFor={`goal-${label}`}>{label === 'new' ? 'What would you like Awaaz to do?' : 'Add task details'}</label>
-    <textarea id={`goal-${label}`} rows={3} maxLength={500} required value={draft.text}
+    <textarea id={`goal-${label}`} rows={3} maxLength={500} required value={draft.text} readOnly={listening}
       placeholder="Describe your demo goal" onChange={event => setDraft(value => ({ ...value, text: event.target.value }))} />
     <div className="compose-tools">
-      <select aria-label="Goal language" value={draft.language}
+      <select aria-label="Goal language" value={draft.language} disabled={listening}
         onChange={event => setDraft(value => ({ ...value, language: event.target.value as Language }))}>
         <option value="en">English</option><option value="hi">हिन्दी</option><option value="mr">मराठी</option>
       </select>
+      <button type="button" className={`icon-button ${listening ? 'voice-active' : ''}`}
+        aria-label={listening ? 'Stop microphone' : 'Use microphone'} disabled={busy || !microphone}
+        onClick={useMicrophone}>
+        {listening ? <Square size={20} /> : <Mic size={21} />}
+      </button>
       {session.role === 'consumer' && <>
         <button type="button" className="icon-button" aria-label="Demo voice samples" aria-expanded={voiceOpen}
-          onClick={() => setVoiceOpen(value => !value)}><AudioLines size={21} /></button>
+          disabled={listening} onClick={() => setVoiceOpen(value => !value)}><AudioLines size={21} /></button>
         <label className="icon-button upload-button" title="Attach demo screenshot">
           <ImagePlus size={21} aria-hidden />
-          <input type="file" accept="image/png,image/jpeg" aria-label="Attach demo screenshot" disabled={busy}
+          <input type="file" accept="image/png,image/jpeg" aria-label="Attach demo screenshot" disabled={busy || listening}
             onChange={event => { image(event.target.files?.[0]); event.target.value = '' }} />
         </label>
       </>}
-      <button className="button primary submit-goal" disabled={busy || !draft.text.trim()}>
+      <button className="button primary submit-goal" disabled={busy || listening || !draft.text.trim()}>
         <Send size={17} /> {label === 'new' ? 'Start task' : 'Send details'}
       </button>
     </div>
+    <p className="input-note" role="status">{listening ? 'Listening in the selected language… Review the text before sending.'
+      : microphone ? 'The microphone uses on-device speech recognition.'
+      : native ? 'On-device speech recognition is unavailable. You can type your goal.'
+      : 'Microphone input is available in the Android app on supported devices.'}</p>
     {draft.evidence_id && <div className="evidence-chip">Demo screenshot attached
       <button type="button" className="icon-button" aria-label="Remove screenshot"
         onClick={() => setDraft(value => ({ ...value, evidence_id: null }))}><X size={18} /></button>
@@ -290,7 +325,7 @@ function Workspace({ session, signOut }: { session: Session; signOut: () => void
       ] as const).map(([fixture, title]) => <div key={fixture}>
         <audio controls preload="none" aria-label={title.replace('Use', 'Listen to')}
           src={`${import.meta.env.BASE_URL}demo-assets/${fixture}.ogg`} />
-        <button className="button secondary" type="button" disabled={busy} onClick={() => useVoice(fixture)}>{title}</button>
+        <button className="button secondary" type="button" disabled={busy || listening} onClick={() => useVoice(fixture)}>{title}</button>
       </div>)}
     </div>}
   </form>
@@ -298,15 +333,21 @@ function Workspace({ session, signOut }: { session: Session; signOut: () => void
   const dashboard = screen === 'home' || screen === 'tasks' || screen === 'activity' || screen === 'privacy'
   const backTarget: Screen = screen === 'task' ? 'tasks' : screen === 'transaction' ? 'transactions' : screen === 'payment' ? 'scanner' : 'home'
   const activeNav = screen === 'task' ? 'tasks' : dashboard ? screen : 'home'
+  const openSpecialist = (id: string) => void act(async () => openTask(await api.task(id), task?.id))
+  const goBack = () => screen === 'task' && parentTaskId
+    ? void act(async () => openTask(await api.task(parentTaskId)))
+    : go(backTarget)
 
   return <div className="app-shell">
     <header className="top-bar">
       <div className="top-content">
         {dashboard ? <Brand /> : <button className="icon-button back-button" aria-label="Back"
-          onClick={() => go(backTarget)}><ArrowLeft size={23} /></button>}
-        <span className="sandbox-tag"><span /> Local sandbox</span>
-        <button aria-label="Sign out" title="Sign out" className="icon-button sign-out" disabled={busy}
-          onClick={logout}><LogOut size={19} /></button>
+          onClick={goBack}><ArrowLeft size={23} /></button>}
+        <span className="sandbox-tag"><span /> Sandbox</span>
+        {dashboard && <div className="top-actions">
+          <button className="icon-button" aria-label="Notifications" onClick={() => go('activity')}><Bell size={20} /></button>
+          <button className="icon-button" aria-label="Profile" onClick={() => go('profile')}><UserRound size={20} /></button>
+        </div>}
       </div>
     </header>
     <main className="main-content" tabIndex={-1} ref={main}>
@@ -321,7 +362,8 @@ function Workspace({ session, signOut }: { session: Session; signOut: () => void
       {screen === 'travel' && <ContextPage merchant={false} ask={ask} />}
       {screen === 'merchant' && <ContextPage merchant ask={ask} />}
       {screen === 'transactions' && <>
-        <h1>Demo transactions</h1>
+        <h1>Balance &amp; history</h1>
+        <p className="muted">Demo transactions. Account balances are unavailable in this sandbox.</p>
         {!screenError && <TransactionList transactions={transactions} open={id => {
           setSelectedTxn(transactions.find(txn => txn.id === id) ?? null); go('transaction')
         }} />}
@@ -330,17 +372,36 @@ function Workspace({ session, signOut }: { session: Session; signOut: () => void
       {screen === 'tasks' && <><h1>Tasks</h1><TaskList tasks={tasks} open={openTask} /></>}
       {screen === 'task' && task && <>
         <section className="task-header">
+          <p className="section-label"><Sparkles size={15} /> Ask Awaaz AI</p>
           <div className="task-title"><h1>{agents[task.agent]}</h1><Status state={task.state} /></div>
+          {task.execution && <p className="section-label">
+            {task.execution.mode === 'groq' ? "Groq AI · " + task.execution.model : "Deterministic sandbox"}
+          </p>}
           <Conversation task={task} />
-          {!finalStates.includes(task.state) && <div className="task-controls">
+          {native && <div className="read-aloud">
+            <button className="button text-button" onClick={() => void act(async () => speak(task.message))} disabled={busy || listening}>
+              <Volume2 size={18} /> Read update aloud
+            </button>
+            <button className="icon-button" aria-label="Stop reading aloud" onClick={stopSpeech}><VolumeX size={18} /></button>
+          </div>}
+          {task.agent !== 'master' && !finalStates.includes(task.state) && <div className="task-controls">
             {task.state === 'paused' || task.state === 'blocked'
               ? <button className="button secondary" disabled={busy} onClick={() => control('resume')}>Resume task</button>
               : <button className="button secondary" disabled={busy} onClick={() => control('pause')}>Pause task</button>}
             <button className="button secondary" disabled={busy} onClick={() => control('cancel')}>Cancel task</button>
           </div>}
+          {task.agent === 'master' && !finalStates.includes(task.state) && <div className="task-controls">
+            {task.children?.some(child => !finalStates.includes(child.state) && child.state !== 'paused') &&
+              <button className="button secondary" disabled={busy} onClick={() => control('pause')}>Pause specialists</button>}
+            {task.children?.some(child => child.state === 'paused' || child.state === 'blocked') &&
+              <button className="button secondary" disabled={busy} onClick={() => control('resume')}>Resume specialists</button>}
+            <button className="button secondary" disabled={busy} onClick={() => control('cancel')}>Cancel specialists</button>
+          </div>}
           {task.state === 'blocked' && <button className="button text-button" onClick={() => go('privacy')}>Open Privacy & Security <ChevronRight size={16} /></button>}
-          {task.state === 'needs_input' && form('details')}
+          {task.state === 'needs_input' && task.agent !== 'loan' && task.agent !== 'master' && form('details')}
         </section>
+        {task.agent === 'master' && <Specialists tasks={task.children ?? []} open={openSpecialist} busy={busy} />}
+        {task.agent === 'loan' && <LoanWorkspace key={task.id} task={task} api={api} busy={busy} act={act} openPrivacy={() => go('privacy')} />}
         <FareApproval task={task} busy={busy} approve={approve} control={control} />
         <Results task={task} />
         <Plan task={task} />
@@ -350,6 +411,13 @@ function Workspace({ session, signOut }: { session: Session; signOut: () => void
         <div className="page-heading"><h1>Agent Activity</h1><span className="live-tag"><span /> Backend events</span></div>
         <section className="panel"><Timeline events={events} /></section>
       </>}
+      {screen === 'profile' && <section className="panel context-panel">
+        <span className="square"><UserRound /></span>
+        <h1>Demo profile</h1>
+        <p>{session.role === 'merchant' ? 'Merchant' : 'Consumer'} account · {session.account}</p>
+        <button className="button secondary" onClick={() => go('privacy')}><ShieldCheck size={18} /> Privacy &amp; Security</button>
+        <button className="button secondary" disabled={busy} onClick={logout}><LogOut size={18} /> Sign out</button>
+      </section>}
       {screen === 'privacy' && <>
         <h1>Privacy & Security</h1>
         <p className="muted">Permission grants expire after 30 minutes. You can revoke them at any time.</p>
@@ -374,24 +442,23 @@ function Workspace({ session, signOut }: { session: Session; signOut: () => void
           </section>
         </>}
       </>}
+      {!scanner && screen !== 'task' && <AskEntry ask={() => ask()} />}
     </main>
     {!scanner && <>
-      {screen !== 'task' && <div className="floating-bar">
-        <button className="ask-pill" onClick={() => ask()} aria-label="Ask Awaaz"><Sparkles size={19} /> Ask Awaaz</button>
-      </div>}
       <nav className="bottom-nav" aria-label="Main navigation">
         <div>{nav.map(({ id, title, icon: Icon }) => <button key={id} aria-current={activeNav === id ? 'page' : undefined}
           onClick={() => go(id)}><Icon size={21} /><span>{title}</span></button>)}</div>
       </nav>
     </>}
     <dialog className="compose-sheet" ref={dialog} aria-labelledby="compose-title"
-      onCancel={event => { event.preventDefault(); setComposerOpen(false) }}
-      onClick={event => { if (event.target === dialog.current) setComposerOpen(false) }}>
+      onCancel={event => { event.preventDefault(); closeComposer() }}
+      onClick={event => { if (event.target === dialog.current) closeComposer() }}>
       <div className="sheet-content">
-        <div className="sheet-heading"><span className="square square-violet"><Sparkles size={22} /></span>
-          <h2 id="compose-title">Ask Awaaz</h2>
-          <button className="icon-button" aria-label="Close Ask Awaaz" onClick={() => setComposerOpen(false)}><X size={22} /></button>
+        <div className="sheet-heading"><span className="square"><Sparkles size={22} /></span>
+          <h2 id="compose-title">Ask Awaaz AI</h2>
+          <button className="icon-button" aria-label="Close Ask Awaaz" onClick={closeComposer}><X size={22} /></button>
         </div>
+        {draft.transaction_id !== null && <p className="context-note">{selectedTxn?.merchant} · {selectedTxn?.reference}</p>}
         {composeError && <p className="notice error" role="alert">{composeError}</p>}
         {form('new')}
         <div className="prompt-list">
@@ -400,8 +467,9 @@ function Workspace({ session, signOut }: { session: Session; signOut: () => void
           ] : [
             { value: prompts.payment, label: 'Resolve a payment', icon: CreditCard },
             { value: prompts.travel, label: 'Find a bus', icon: BusFront },
+            { value: prompts.loan, label: 'Loans & documents', icon: Landmark },
           ]).concat({ value: prompts.support, label: 'Get support', icon: CircleHelp }).map(({ value, label, icon: Icon }) => (
-            <button key={label} onClick={() => setDraft({ ...emptyGoal, text: value })}><Icon size={17} />{label}</button>
+            <button key={label} disabled={busy || listening} onClick={() => setDraft({ ...emptyGoal, text: value })}><Icon size={17} />{label}</button>
           ))}
         </div>
       </div>
