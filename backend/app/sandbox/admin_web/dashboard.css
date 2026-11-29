@@ -1,0 +1,77 @@
+:root {
+  color-scheme: light;
+  font-family: "Segoe UI", sans-serif;
+  color: #18322f;
+  background: #edf2ee;
+  --ink: #163a33;
+  --paper: #fdfefb;
+  --line: #d3dfd6;
+  --muted: #49615a;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+.shell { width: min(1420px, calc(100% - 3rem)); margin: auto; }
+.masthead { background: #112e29; color: #f1f7ea; }
+.heading, .toolbar, .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.heading { padding-block: 1.55rem; }
+.brand, th { font: 700 .73rem Consolas, monospace; letter-spacing: .07em; text-transform: uppercase; }
+.brand { color: #c6ddaa; margin: 0 0 .35rem; }
+h1, h2, h3 { font-family: Georgia, serif; font-weight: 500; margin: 0; }
+h1 { font-size: 2.55rem; }
+h2 { font-size: 1.5rem; }
+h3 { font-size: 1.25rem; }
+.panel { padding: 1.25rem; background: var(--paper); border: 1px solid var(--line); border-radius: .65rem; min-width: 0; }
+.login { max-width: 30rem; margin-top: 2rem; }
+form { display: grid; gap: .75rem; margin-top: 1.2rem; }
+form button { justify-self: start; }
+input, select, button { font: inherit; }
+input, select { background: white; color: var(--ink); border: 1px solid #849d92; border-radius: .35rem; padding: .55rem; }
+button { cursor: pointer; border: 1px solid transparent; border-radius: .35rem; padding: .55rem .8rem; background: #21574b; color: white; }
+button:disabled { opacity: .6; cursor: wait; }
+button.secondary { border-color: #90b8a7; background: transparent; }
+button.text-button { padding: .15rem; color: var(--ink); text-decoration: underline; background: transparent; }
+:focus-visible { outline: 3px solid #ad7323; outline-offset: 3px; }
+#notice:empty { display: none; }
+#notice { color: #812c28; }
+.toolbar { color: var(--muted); font-size: .88rem; }
+.metrics { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .7rem; }
+.metric { display: flex; flex-direction: column; justify-content: space-between; gap: .3rem; padding: .75rem .9rem;
+  background: #e2ecdf; border: 1px solid #ceddca; border-radius: .4rem; }
+.metric span, dt { color: var(--muted); font-size: .87rem; }
+.metric strong, dd { font: 1.9rem Georgia, serif; font-variant-numeric: tabular-nums; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; margin: 1rem 0 .65rem; }
+dd { margin: .15rem 0 0; font-size: 1.25rem; }
+.provider-state { margin: .65rem 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.detail-link { display: inline-block; margin-top: .65rem; color: var(--ink); font-size: .9rem; }
+nav { display: flex; flex-wrap: wrap; gap: .35rem 1.45rem; margin: .25rem 0 1.45rem; border-bottom: 1px solid #bbcfc1; }
+nav a { display: block; padding: .65rem 0; color: var(--ink); font-weight: 600; text-underline-offset: .2em; }
+.panels, .section-stack { display: grid; gap: 1rem; }
+.panels { padding-bottom: 2rem; }
+.section-title { font-size: 1.75rem; }
+.split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.subtle { color: var(--muted); margin: .4rem 0 0; }
+.table { overflow: auto; max-height: 26rem; margin-top: .85rem; }
+table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; font-size: .89rem;
+  font-variant-numeric: tabular-nums; }
+th, td { padding: .6rem .55rem; border-bottom: 1px solid var(--line); }
+th { position: sticky; top: 0; color: var(--muted); background: #edf4eb; }
+td div { white-space: normal; min-width: 12rem; }
+.code { font-family: Consolas, monospace; }
+tr[data-tone="alert"] td { background: #f9ede6; color: #772f24; }
+tr[data-tone="wait"] td { background: #f6f1da; }
+td button { font: inherit; }
+section[id] { scroll-margin-top: 1rem; }
+@media (max-width: 950px) {
+  .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 750px) {
+  .split { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .shell { width: calc(100% - 1.3rem); }
+  .metrics, .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .toolbar, .section-heading { align-items: start; flex-direction: column; gap: .25rem; }
+  .toolbar p { margin: .25rem 0; }
+  .metric { padding: .65rem; }
+}

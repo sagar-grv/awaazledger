@@ -26,9 +26,14 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'bash ../scripts/run_mobile_backend.sh',
+      command: process.platform === 'win32'
+        ? '"%AWAAZ_SANDBOX_PYTHON%" ../scripts/run_mobile_backend.py'
+        : '"$AWAAZ_SANDBOX_PYTHON" ../scripts/run_mobile_backend.py',
       url: 'http://127.0.0.1:8011/api/v1/sandbox/health',
       env: {
+        AWAAZ_SANDBOX_PYTHON: process.env.AWAAZ_SANDBOX_PYTHON || 'python',
+        AWAAZ_SANDBOX_WEB_DIR: '',
+        AWAAZ_SANDBOX_OFFLINE: '1',
         AWAAZ_SANDBOX_DB: join(runDir, 'test.sqlite3'),
         AWAAZ_SANDBOX_CONSUMER_CODE: consumerCode,
         AWAAZ_SANDBOX_MERCHANT_CODE: merchantCode,

@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.sandbox.store import fingerprint
 
-Agent = Literal["payment", "travel", "merchant", "support"]
+Agent = Literal["payment", "travel", "merchant", "loan", "support"]
 Language = Literal["en", "hi", "mr"]
 
 
@@ -113,9 +113,33 @@ ISO_DAY = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 INTENT = {
     "merchant": re.compile(r"settlement|settlements|settle|सेटलमेंट|निपटान|ताळमेळ", re.I),
     "travel": re.compile(r"\b(bus|travel|booking|trip)\b|बस|यात्रा|प्रवास|तिकीट|टिकट", re.I),
-    "payment": re.compile(r"\b(upi|payment|dispute|refund|utr|debit)\b|पेमेंट|भुगतान|रिफंड|पैसे|कापले|कट गया", re.I),
+    "loan": re.compile(r"\bloans?\b|लोन|कर्ज|क़र्ज़|ऋण", re.I),
+    "payment": re.compile(r"\b(upi|payment|dispute|refund|utr|debit)\b|पेमेंट|भुगतान|रिफंड|पैसे|कापले|कट ग[यए]", re.I),
     "support": re.compile(r"\b(support|help|escalate|case)\b|सहायता|मदद|मदत|तक्रार", re.I),
 }
+LOAN_AMOUNT = re.compile(rf"(?:{INR}\s*{NUMBER}(?:\s*(lakh|lac|लाख))?|{NUMBER}\s*(lakh|lac|लाख))", re.I)
+LOAN_TENURE = re.compile(r"\b(\d{1,2})\s*(months?\b|years?\b|महीने|महिने|माह|वर्ष|साल)", re.I)
+LOAN_DETAILS = "Review the synthetic loan products and complete your sandbox application."
+BOOK_REQUEST = re.compile(r"\b(book|reserve)\b|बुक\s*(कर|करा)|आरक्षित\s*कर|तिकीट\s*काढ", re.I)
+NEGATIVE_BOOKING = re.compile(r"\b(?:do not|don't|never|no)\s+(?:book|reserve|booking)\b|बुक\s*मत|बुक\s*करू\s*नका", re.I)
+RESOLUTION_REQUEST = re.compile(r"\b(resolve|fix|dispute|file|escalate)\b|विवाद|तक्रार\s*कर|दर्ज\s*कर|निपटार|हल\s*कर|सोडव", re.I)
+NEGATIVE_RESOLUTION = re.compile(
+    r"\b(?:do not|don['’]t|never|without)\s+(?:a\s+)?(?:file|open|raise|escalate|filing|opening|raising)\b|"
+    r"\bno\s+(?:dispute|case|escalation)\b|(?:दर्ज|तक्रार)\s*(?:मत|करू\s*नका)", re.I,
+)
+
+
+def offline_objective(agent: str | None, text: str, previous: str | None) -> str | None:
+    text = normalized(text)
+    if agent == "travel":
+        if NEGATIVE_BOOKING.search(text):
+            return "compare"
+        return "book" if BOOK_REQUEST.search(text) else previous or "compare"
+    if agent in {"payment", "merchant"}:
+        if NEGATIVE_RESOLUTION.search(text):
+            return "review"
+        return "resolve" if RESOLUTION_REQUEST.search(text) else previous or "review"
+    return previous
 
 
 def normalized(value: str) -> str:
@@ -190,8 +214,25 @@ def parse_goal(raw: str, today: date, agent: Agent | None = None, existing: dict
         if day >= today or day < today - timedelta(days=14) or (ISO_DAY.search(text) and business_date(text, today) is None):
             return agent, data, "Choose a completed business day from the past 14 days."
         data["date"] = day.isoformat()
+    elif agent == "loan":
+        if re.search(r"\b(business|enterprise|shop)\b|व्यवसाय|दुकान|व्यापार|बिजनेस", text, re.I):
+            data["loan_type"] = "business"
+        elif re.search(r"\bpersonal\b|वैयक्तिक|व्यक्तिगत", text, re.I):
+            data["loan_type"] = "personal"
+        if amount := LOAN_AMOUNT.search(text):
+            number = amount[1] or amount[3]
+            if len(number) <= 12:
+                scale = 10_000_000 if amount[2] or amount[4] else 100
+                principal = int(Decimal(number.replace(",", "")) * scale)
+                if 0 < principal <= 50_000_000:
+                    data["amount_paise"] = principal
+        if tenure := LOAN_TENURE.search(text):
+            months = int(tenure[1]) * (12 if tenure[2].lower() in {"year", "years", "वर्ष", "साल"} else 1)
+            if 1 <= months <= 60:
+                data["tenure_months"] = months
+        return agent, data, LOAN_DETAILS
     elif agent is None:
-        return None, data, "Describe a demo payment dispute, Pune–Mumbai trip, merchant settlement, or support request."
+        return None, data, "Describe a demo payment, Pune–Mumbai trip, settlement, loan, or support request."
     return agent, data, None
 
 
